@@ -110,41 +110,204 @@ def fips186_verify_file(in_path, sig, key):
     return v == r
 
 def lab12_mental_poker():
-    print("\n=== Лаба 12: Ментальный покер (Алиса, Боб и 3 карты) ===")
+    root = tk.Tk()
+    root.title("Лаба 12: Ментальный покер (Алиса, Боб и 3 карты)")
+    root.geometry("760x620")
+    root.configure(bg="#1e272e")
+
     p = 23
     cards_hat = {2: "Тройка (α)", 3: "Семерка (β)", 5: "Туз (γ)"}
+    
+    # Состояние игры
+    state = {
+        "cA": 7, "cB": 9, "dA": None, "dB": None,
+        "u": [], "v": [], "remaining_u": []
+    }
 
-    cA, cB = 7, 9
-    dA, dB = mod_inverse(cA, p - 1), mod_inverse(cB, p - 1)
-    print(f"Параметры: p={p}, cA={cA}, dA={dA}, cB={cB}, dB={dB}")
-    print(f"Карты (закрытые числа): {cards_hat}")
-    
-    u = [mod_pow(c, cA, p) for c in cards_hat.keys()]
-    secrets.SystemRandom().shuffle(u)
-    print(f"Шаг 1. Алиса шифрует и перемешивает: u = {u}")
-    
-    u_alice = u[1] # Предположим, Боб выбрал вторую
-    print(f"Шаг 2. Боб выбирает для Алисы: {u_alice}")
-    
-    hat_alice = mod_pow(u_alice, dA, p)
-    print(f"       Алиса расшифровывает и получает карту: {hat_alice} ({cards_hat[hat_alice]})")
-    
-    remaining_u = [x for x in u if x != u_alice]
-    v = [mod_pow(c, cB, p) for c in remaining_u]
-    secrets.SystemRandom().shuffle(v)
-    print(f"Шаг 3. Боб шифрует оставшиеся и перемешивает: v = {v}")
-    
-    v_bob = v[0] # Предположим, Алиса выбрала первую
-    w = mod_pow(v_bob, dA, p)
-    print(f"Шаг 4. Алиса выбирает для Боба: {v_bob}, расшифровывает своим ключом: {w}")
+    # --- Верхняя панель параметров ---
+    param_frame = tk.LabelFrame(
+        root, text=" Параметры криптосистемы (p = 23) ",
+        bg="#2f3640", fg="#f5f6fa", font=("Arial", 10, "bold"), padx=10, pady=8
+    )
+    param_frame.pack(fill="x", padx=15, pady=10)
 
-    hat_bob = mod_pow(w, dB, p)
-    print(f"       Боб расшифровывает и получает карту: {hat_bob} ({cards_hat[hat_bob]})")
-    
-    v_prikup = v[1]
-    print(f"Карта в прикупе (Боб и Алиса не знают её): {v_prikup} (это зашифрованное значение)")
+    tk.Label(param_frame, text="Ключ Алисы (cA):", bg="#2f3640", fg="#dcdde1").grid(row=0, column=0, padx=5)
+    entry_ca = tk.Entry(param_frame, width=8, justify="center")
+    entry_ca.insert(0, "7")
+    entry_ca.grid(row=0, column=1, padx=5)
 
-def lab13_blind_signature():
+    tk.Label(param_frame, text="Ключ Боба (cB):", bg="#2f3640", fg="#dcdde1").grid(row=0, column=2, padx=5)
+    entry_cb = tk.Entry(param_frame, width=8, justify="center")
+    entry_cb.insert(0, "9")
+    entry_cb.grid(row=0, column=3, padx=5)
+
+    lbl_keys_info = tk.Label(param_frame, text="dA = ?, dB = ?", bg="#2f3640", fg="#4cd137", font=("Consolas", 10, "bold"))
+    lbl_keys_info.grid(row=0, column=4, padx=15)
+
+    # --- Игровой стол ---
+    table_frame = tk.Frame(root, bg="#218c74", bd=3, relief="ridge")
+    table_frame.pack(fill="x", padx=15, pady=5)
+
+    f_alice = tk.Frame(table_frame, bg="#218c74", pady=10)
+    f_alice.pack(side="left", expand=True)
+    tk.Label(f_alice, text="Карта Алисы", bg="#218c74", fg="white", font=("Arial", 10, "bold")).pack()
+    lbl_alice_card = tk.Label(f_alice, text="❓", bg="white", fg="#2f3640", width=16, height=3, font=("Arial", 11, "bold"), relief="raised")
+    lbl_alice_card.pack(pady=5)
+
+    f_prikup = tk.Frame(table_frame, bg="#218c74", pady=10)
+    f_prikup.pack(side="left", expand=True)
+    tk.Label(f_prikup, text="Прикуп (закрыто)", bg="#218c74", fg="#ffeaa7", font=("Arial", 10, "bold")).pack()
+    lbl_prikup_card = tk.Label(f_prikup, text="❓", bg="#dcdde1", fg="#2f3640", width=16, height=3, font=("Arial", 11, "bold"), relief="sunken")
+    lbl_prikup_card.pack(pady=5)
+
+    f_bob = tk.Frame(table_frame, bg="#218c74", pady=10)
+    f_bob.pack(side="left", expand=True)
+    tk.Label(f_bob, text="Карта Боба", bg="#218c74", fg="white", font=("Arial", 10, "bold")).pack()
+    lbl_bob_card = tk.Label(f_bob, text="❓", bg="white", fg="#2f3640", width=16, height=3, font=("Arial", 11, "bold"), relief="raised")
+    lbl_bob_card.pack(pady=5)
+
+    # --- Панель шагов ---
+    steps_frame = tk.LabelFrame(
+        root, text=" Интерактивное выполнение шагов ",
+        bg="#2f3640", fg="#f5f6fa", font=("Arial", 10, "bold"), padx=10, pady=8
+    )
+    steps_frame.pack(fill="x", padx=15, pady=8)
+
+    # --- Лог ---
+    log_frame = tk.LabelFrame(
+        root, text=" Протокол вычислений ",
+        bg="#2f3640", fg="#f5f6fa", font=("Arial", 10, "bold"), padx=10, pady=8
+    )
+    log_frame.pack(fill="both", expand=True, padx=15, pady=(0, 15))
+
+    log_area = scrolledtext.ScrolledText(log_frame, bg="#192a56", fg="#f5f6fa", font=("Consolas", 10), state="disabled")
+    log_area.pack(fill="both", expand=True)
+
+    def write_log(text):
+        log_area.configure(state="normal")
+        log_area.insert(tk.END, text + "\n")
+        log_area.see(tk.END)
+        log_area.configure(state="disabled")
+
+    # --- Логика шагов ---
+    def do_step1():
+        state["u"] = [mod_pow(c, state["cA"], p) for c in cards_hat.keys()]
+        secrets.SystemRandom().shuffle(state["u"])
+        write_log(f"Шаг 1. Алиса шифрует и перемешивает: u = {state['u']}\n")
+
+        btn_step1.config(state="disabled")
+        for i, val in enumerate(state["u"]):
+            bob_choice_btns[i].config(text=f"{val}", state="normal")
+
+    def do_step2(idx):
+        u_alice = state["u"][idx]
+        hat_alice = mod_pow(u_alice, state["dA"], p)
+        card_name = cards_hat[hat_alice]
+
+        write_log(f"Шаг 2. Боб выбирает для Алисы: {u_alice}")
+        write_log(f"       Алиса расшифровывает и получает карту: {hat_alice} ({card_name})\n")
+
+        lbl_alice_card.config(text=f"{card_name}\n(число {hat_alice})", bg="#dff9fb")
+        for b in bob_choice_btns:
+            b.config(state="disabled")
+
+        state["remaining_u"] = [x for i, x in enumerate(state["u"]) if i != idx]
+        btn_step3.config(state="normal")
+
+    def do_step3():
+        state["v"] = [mod_pow(c, state["cB"], p) for c in state["remaining_u"]]
+        secrets.SystemRandom().shuffle(state["v"])
+        write_log(f"Шаг 3. Боб шифрует оставшиеся и перемешивает: v = {state['v']}\n")
+
+        btn_step3.config(state="disabled")
+        for i, val in enumerate(state["v"]):
+            alice_choice_btns[i].config(text=f"{val}", state="normal")
+
+    def do_step4(idx):
+        v_bob = state["v"][idx]
+        v_prikup = state["v"][1 - idx]
+
+        w = mod_pow(v_bob, state["dA"], p)
+        hat_bob = mod_pow(w, state["dB"], p)
+        card_name = cards_hat[hat_bob]
+
+        write_log(f"Шаг 4. Алиса выбирает для Боба: {v_bob}, расшифровывает своим ключом: {w}")
+        write_log(f"       Боб расшифровывает и получает карту: {hat_bob} ({card_name})\n")
+        write_log(f"Карта в прикупе (Боб и Алиса не знают её): {v_prikup} (зашифрованное значение)")
+
+        lbl_bob_card.config(text=f"{card_name}\n(число {hat_bob})", bg="#dff9fb")
+        lbl_prikup_card.config(text=f"Шифр: {v_prikup}\n(неизвестно)", bg="#f6e58d")
+        for b in alice_choice_btns:
+            b.config(state="disabled")
+
+    def reset_protocol():
+        try:
+            cA = int(entry_ca.get())
+            cB = int(entry_cb.get())
+            dA = mod_inverse(cA, p - 1)
+            dB = mod_inverse(cB, p - 1)
+            if dA is None or dB is None:
+                raise ValueError("Обратный элемент не существует")
+        except Exception as e:
+            messagebox.showerror("Ошибка ключей", f"Ключи cA и cB должны быть взаимно просты с p-1 = {p - 1}!\n{e}")
+            return
+
+        state.update({"cA": cA, "cB": cB, "dA": dA, "dB": dB})
+        lbl_keys_info.config(text=f"dA = {dA}, dB = {dB}")
+
+        lbl_alice_card.config(text="❓", bg="white")
+        lbl_bob_card.config(text="❓", bg="white")
+        lbl_prikup_card.config(text="❓", bg="#dcdde1")
+
+        btn_step1.config(state="normal")
+        btn_step3.config(state="disabled")
+        for i, b in enumerate(bob_choice_btns):
+            b.config(text=f"u[{i}]", state="disabled")
+        for i, b in enumerate(alice_choice_btns):
+            b.config(text=f"v[{i}]", state="disabled")
+
+        log_area.configure(state="normal")
+        log_area.delete(1.0, tk.END)
+        log_area.configure(state="disabled")
+
+        write_log("=== Лаба 12: Ментальный покер (Алиса, Боб и 3 карты) ===")
+        write_log(f"Параметры: p={p}, cA={cA}, dA={dA}, cB={cB}, dB={dB}")
+        write_log(f"Карты (закрытые числа): {cards_hat}\n")
+
+    # --- Кнопки управления ---
+    btn_reset = tk.Button(
+        param_frame, text="🔄 Сброс / Новая раздача", command=reset_protocol,
+        bg="#e84118", fg="white", font=("Arial", 9, "bold"), relief="flat", padx=10, pady=4
+    )
+    btn_reset.grid(row=0, column=5, padx=10)
+
+    btn_step1 = tk.Button(steps_frame, text="Шаг 1: Алиса шифрует колоду", command=do_step1, bg="#0097e6", fg="white", width=28)
+    btn_step1.grid(row=0, column=0, padx=5, pady=4, sticky="w")
+
+    f_step2 = tk.Frame(steps_frame, bg="#2f3640")
+    f_step2.grid(row=0, column=1, padx=10, pady=4, sticky="w")
+    tk.Label(f_step2, text="Шаг 2 (Боб выбирает для Алисы):", bg="#2f3640", fg="#dcdde1").pack(side="left")
+    bob_choice_btns = []
+    for i in range(3):
+        b = tk.Button(f_step2, text=f"u[{i}]", width=6, state="disabled", command=lambda idx=i: do_step2(idx), bg="#8c7ae6", fg="white")
+        b.pack(side="left", padx=3)
+        bob_choice_btns.append(b)
+
+    btn_step3 = tk.Button(steps_frame, text="Шаг 3: Боб шифрует остаток", command=do_step3, state="disabled", bg="#0097e6", fg="white", width=28)
+    btn_step3.grid(row=1, column=0, padx=5, pady=4, sticky="w")
+
+    f_step4 = tk.Frame(steps_frame, bg="#2f3640")
+    f_step4.grid(row=1, column=1, padx=10, pady=4, sticky="w")
+    tk.Label(f_step4, text="Шаг 4 (Алиса выбирает для Боба):", bg="#2f3640", fg="#dcdde1").pack(side="left")
+    alice_choice_btns = []
+    for i in range(2):
+        b = tk.Button(f_step4, text=f"v[{i}]", width=6, state="disabled", command=lambda idx=i: do_step4(idx), bg="#8c7ae6", fg="white")
+        b.pack(side="left", padx=3)
+        alice_choice_btns.append(b)
+
+    reset_protocol()
+    root.mainloop()
+
     print("\nЛаба 13: Слепая подпись (Анонимное голосование)")
     
     p, q = 61, 53
